@@ -172,12 +172,21 @@ export function start(stage, ctx) {
 
   // ---- 入力 ----
   let drag = null;
+  let steer = null; // 投げたあとの左右ドラッグ
   off.on(cv, 'pointerdown', (e) => {
+    if (state === 'roll') { steer = { x: e.clientX }; capture(cv, e); return; }
     if (state !== 'aim') return;
     drag = { x0: e.clientX, bx: ballX, flick: false, hist: [{ x: e.clientX, y: e.clientY, t: performance.now(), bx: ballX }] };
     capture(cv, e);
   });
   off.on(cv, 'pointermove', (e) => {
+    if (steer && state === 'roll') { // ドラッグしたぶんだけ球が横へ曲がる
+      const b = sim.ball;
+      // 指を動かしたぶんだけ球が横に動く。ピンに届いたあとは操作できない
+      if (b && b.alive && !b.gutter && b.z < P.HEAD_Z - 0.4) b.x = clamp(b.x + ((e.clientX - steer.x) / v.W) * P.LANE_W * 0.85, -maxX, maxX);
+      steer.x = e.clientX;
+      return;
+    }
     if (!drag || state !== 'aim') return;
     const now = performance.now();
     if (!drag.flick) ballX = clamp(drag.bx + ((e.clientX - drag.x0) / v.W) * P.LANE_W * 1.15, -maxX, maxX);
@@ -188,6 +197,7 @@ export function start(stage, ctx) {
     if (!drag.flick && up > 22 && up > side * 1.2) { drag.flick = true; ballX = a.bx; }
   });
   const release = (e) => {
+    steer = null;
     if (!drag) return;
     const d = drag;
     drag = null;
@@ -201,17 +211,17 @@ export function start(stage, ctx) {
     launch(speed, ang);
   };
   off.on(cv, 'pointerup', release);
-  off.on(cv, 'pointercancel', () => { drag = null; });
+  off.on(cv, 'pointercancel', () => { drag = null; steer = null; });
 
   function launch(speed, ang) {
     throwBall(sim, ballX, speed, ang);
     sim.ball.z = -1;
     state = 'roll'; st = 0;
-    hint.innerHTML = '';
+    hint.innerHTML = '<span>左右にドラッグで球を動かせる！</span>';
     sfx.whoosh(0.2);
   }
   // 自動テスト・デバッグ用
-  window.__bowl = { launch: (x, s, a) => { if (state === 'aim') { ballX = x; launch(s, a); } }, get state() { return state; }, get total() { return total(); } };
+  window.__bowl = { get ballX() { return sim.ball ? sim.ball.x : null; }, launch: (x, s, a) => { if (state === 'aim') { ballX = x; launch(s, a); } }, get state() { return state; }, get total() { return total(); } };
   off(() => { delete window.__bowl; });
 
   function afterThrow() {
@@ -287,7 +297,7 @@ export function start(stage, ctx) {
         showTop();
         if (navigator.vibrate && n > 3) navigator.vibrate(20);
       }
-      if (b.z > P.HEAD_Z - 1.5 || !b.alive) deckCam = true;
+      if (b.z > P.HEAD_Z - 1.5 || !b.alive) { if (!deckCam) hint.innerHTML = ''; deckCam = true; }
       if (!b.alive) deadT += dt;
       if (settled(sim) || deadT > 5) { for (const p of sim.pins) { p.vx = 0; p.vz = 0; } showTop(); afterThrow(); }
     } else if (state === 'count') {

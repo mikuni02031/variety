@@ -6,15 +6,18 @@ const N = 100;
 const PITCH = 13; // 瓦1枚ぶんの高さ(px)
 const TH = 11;
 const SWEEP = 0.55; // ゲージが端から端まで動く秒数
-const PERFECT = 0.075; // 中心からのずれ(0〜1)がこれ以下なら全部割れる
+const PERFECT = 0.015; // 中心からのずれ(0〜1)がこれ以下なら全部割れる（時間にして約±0.004秒）
+const ZONE = 0.075; // ゲージに黄色で見せる「だいたいここ」の幅
 
 export function tilesFor(err) {
   if (err <= PERFECT) return N;
-  return clamp(Math.floor(99 * Math.pow(1 - (err - PERFECT) / (1 - PERFECT), 1.5)), 0, 99);
+  // 中心の近くほど1枚の差が大きい: 0.008秒ずれで約92枚、0.02秒で約82枚、0.05秒で約65枚
+  return clamp(Math.floor(99.99 * (1 - Math.pow((err - PERFECT) / (1 - PERFECT), 0.62))), 0, 99);
 }
 function comment(n) {
-  if (n >= 100) return ['完全粉砕！！', '100枚すべて割った！師範クラスの一撃'];
-  if (n >= 80) return ['お見事！', '黒帯の一撃。あと少しで全部'];
+  if (n >= 100) return ['完全粉砕！！', '100枚すべて割った！ど真ん中'];
+  if (n >= 90) return ['お見事！', 'ほぼ真ん中。師範クラスの一撃'];
+  if (n >= 75) return ['いいね！', '黒帯の一撃。あと少し'];
   if (n >= 50) return ['なかなか！', '半分以上いった。手は大丈夫？'];
   if (n >= 20) return ['うーん…', 'まだまだ修行が足りん'];
   if (n >= 1) return ['いてて…', '手が痛いだけだった'];
@@ -35,6 +38,9 @@ export function start(stage, ctx) {
   let cam = N * PITCH - 120;
   let shake = 0;
   const phase0 = Math.random() * 2;
+  let aimT0 = 0; // ねらい始めた時刻(ms)。ゲージは実時間で動かす
+  let offMs = 0;
+  const posAt = (ms) => { const x = ((ms - aimT0) / 1000 / SWEEP + phase0) % 2; return x < 1 ? x : 2 - x; };
   let pos = 0.5;
   let result = 0;
   let broken = 0;
@@ -51,10 +57,13 @@ export function start(stage, ctx) {
   function tap(e) {
     if (e.target.closest && e.target.closest('button')) return;
     if (phase !== 'aim' || pt < 0.25) return;
-    strike();
+    strike(e.timeStamp > aimT0 ? e.timeStamp : performance.now());
   }
-  function strike() {
+  // ms: 指が触れた時刻。描画のコマに関係なく、その瞬間のゲージ位置で判定する
+  function strike(ms) {
+    pos = posAt(ms);
     const err = Math.abs(pos - 0.5) * 2;
+    offMs = (Math.abs(pos - 0.5) * SWEEP) * 1000;
     result = tilesFor(err);
     breakDur = 0.5 + result * 0.026;
     hint.innerHTML = '';
@@ -76,7 +85,7 @@ export function start(stage, ctx) {
     msg = el(stage, 'div', 'g-msg' + (result >= 80 ? ' gold' : ''), `${head}`);
     top.innerHTML = `<span class="g-pill">割れた枚数 <b>${result}</b> 枚</span>`;
     if (result >= 100) { sfx.good(); sfx.cheer(2.2, 0.2); } else if (result < 20) sfx.bad(); else sfx.thud(0.5);
-    off.timer(() => { if (msg) msg.remove(); ctx.finish({ score: result, text: `${result}枚`, sub }); }, 1500);
+    off.timer(() => { if (msg) msg.remove(); ctx.finish({ score: result, text: `${result}枚`, sub: `${sub}（ずれ ${(offMs / 1000).toFixed(3)}秒）` }); }, 1500);
   }
 
   function tick(dt, t) {
@@ -89,11 +98,10 @@ export function start(stage, ctx) {
     // ---- 進行 ----
     if (phase === 'intro') {
       cam = lerp(N * PITCH - 120, -60, easeInOut(pt / 1.7));
-      if (pt > 2.0) { setPhase('aim'); hint.innerHTML = '<span>ゲージが真ん中に来たらタップ！</span>'; }
+      if (pt > 2.0) { setPhase('aim'); aimT0 = performance.now(); hint.innerHTML = '<span>ゲージが真ん中に来たらタップ！</span>'; }
     } else if (phase === 'aim') {
-      const x = (pt / SWEEP + phase0) % 2;
-      pos = x < 1 ? x : 2 - x;
-      if (pt > 9) strike();
+      pos = posAt(performance.now());
+      if (pt > 9) strike(performance.now());
     } else if (phase === 'swing') {
       if (pt >= 0.16) impact();
     } else if (phase === 'break') {
@@ -235,7 +243,8 @@ export function start(stage, ctx) {
       const gr = g.createLinearGradient(gx, 0, gx + GW, 0);
       gr.addColorStop(0, '#2b5fb0'); gr.addColorStop(0.35, '#45c06a'); gr.addColorStop(0.5, '#ff3b3b'); gr.addColorStop(0.65, '#45c06a'); gr.addColorStop(1, '#2b5fb0');
       g.fillStyle = gr; roundRect(g, gx, gy, GW, 28, 8); g.fill();
-      g.fillStyle = '#ffe14d'; g.fillRect(gx + GW * (0.5 - PERFECT / 2), gy - 3, GW * PERFECT, 34);
+      g.fillStyle = 'rgba(255,225,77,.85)'; g.fillRect(gx + GW * (0.5 - ZONE / 2), gy - 3, GW * ZONE, 34);
+      g.fillStyle = '#fff'; g.fillRect(gx + GW / 2 - 1, gy - 6, 2, 40); // ど真ん中
       g.fillStyle = '#fff'; g.font = '700 12px sans-serif'; g.textAlign = 'center';
       g.fillText('ここ！', gx + GW / 2, gy - 12);
       const px = gx + GW * pos;
