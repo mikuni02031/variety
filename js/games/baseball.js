@@ -1,4 +1,4 @@
-// ホームラン競争: 1打席。ミートカーソルを合わせて、ボールがベースに来た瞬間にスイング
+// ホームラン競争: 1打席。指でミートカーソルを合わせて、ボールがベースに来た瞬間に指をはなすとスイング
 import { THREE, makeView, canvasTexture } from '../three-util.js';
 import { bag, el, clamp, lerp, rand, loop, capture } from '../util.js';
 import { sfx, tone, noise } from '../audio.js';
@@ -362,13 +362,11 @@ export function start(stage, ctx) {
 
   // ---- 表示 ----
   const top = el(stage, 'div', 'g-top', '');
-  const hint = el(stage, 'div', 'g-hint', '<span>ドラッグでカーソルを合わせて、来た瞬間に「スイング」</span>');
-  hint.classList.add('bb-hint');
-  const swingBtn = el(stage, 'button', 'bb-swing', 'スイング');
+  const hint = el(stage, 'div', 'g-hint', '<span>指でカーソルを合わせて、ボールが来た瞬間に指をはなす！</span>');
   const dist = el(stage, 'div', 'g-msg gold', '');
   dist.style.top = '14%'; dist.style.animation = 'none'; dist.hidden = true;
   let msg = null;
-  off(() => { top.remove(); hint.remove(); dist.remove(); swingBtn.remove(); if (msg) msg.remove(); });
+  off(() => { top.remove(); hint.remove(); dist.remove(); if (msg) msg.remove(); });
   const say = (html, gold) => { if (msg) msg.remove(); msg = html ? el(stage, 'div', 'g-msg' + (gold ? ' gold' : ''), html) : null; };
   let strikes = 0;
   let info = '';
@@ -469,7 +467,6 @@ export function start(stage, ctx) {
     spark.position.copy(start); spark.scale.setScalar(0.6 + q * 1.6); spark.visible = true; spark.material.opacity = 1;
     mark.visible = false;
     dist.hidden = false;
-    swingBtn.hidden = true;
     if (q > 0.45) say(dm < 0.3 ? '真芯！' : 'ナイス！', true);
   }
   function landed() {
@@ -500,10 +497,9 @@ export function start(stage, ctx) {
       if (ray.ray.intersectPlane(plane, tmp)) setCur(tmp.x, tmp.y);
     }
   });
-  const dragEnd = (e) => { if (drag && drag.id === e.pointerId) drag = null; };
-  off.on(cv, 'pointerup', dragEnd);
-  off.on(cv, 'pointercancel', dragEnd);
-  off.on(swingBtn, 'pointerdown', (e) => { e.preventDefault(); doSwing(); });
+  // 指をはなした瞬間にスイング（投球中だけ。それ以外ははなしても何も起きない）
+  off.on(cv, 'pointerup', (e) => { if (drag && drag.id === e.pointerId) { drag = null; doSwing(); } });
+  off.on(cv, 'pointercancel', (e) => { if (drag && drag.id === e.pointerId) drag = null; });
   off.on(window, 'keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); doSwing(); } });
 
   // 自動テスト・デバッグ用
